@@ -19,6 +19,27 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 class OliloNoticesWidgetProvider : AppWidgetProvider() {
+<<<<<<< Updated upstream
+=======
+    /** Keeps periodic widget refresh work alive after the broadcast callback returns. */
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) {
+            val appWidgetIds = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS) ?: IntArray(0)
+            if (appWidgetIds.isNotEmpty()) {
+                refreshWidgets(
+                    context = context.applicationContext,
+                    appWidgetManager = AppWidgetManager.getInstance(context),
+                    appWidgetIds = appWidgetIds,
+                    onFinished = goAsync()::finish,
+                )
+                return
+            }
+        }
+
+        super.onReceive(context, intent)
+    }
+
+>>>>>>> Stashed changes
     /** Refreshes every large notices widget instance when Android requests an update. */
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         appWidgetIds.forEach { appWidgetId -> refreshWidget(context, appWidgetManager, appWidgetId) }
