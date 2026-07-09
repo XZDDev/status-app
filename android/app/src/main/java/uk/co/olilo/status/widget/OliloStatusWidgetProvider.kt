@@ -14,11 +14,10 @@ import uk.co.olilo.status.status.StatusComponent
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 class OliloStatusWidgetProvider : AppWidgetProvider() {
-<<<<<<< Updated upstream
-=======
     /** Keeps periodic widget refresh work alive after the broadcast callback returns. */
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) {
@@ -37,7 +36,6 @@ class OliloStatusWidgetProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
     }
 
->>>>>>> Stashed changes
     /** Refreshes every widget instance when Android requests an update. */
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         appWidgetIds.forEach { appWidgetId -> refreshWidget(context, appWidgetManager, appWidgetId) }
@@ -63,23 +61,53 @@ class OliloStatusWidgetProvider : AppWidgetProvider() {
         }
 
         /** Loads the configured source, fetches its status, and updates the widget UI. */
-        fun refreshWidget(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
+        fun refreshWidget(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int,
+            onFinished: () -> Unit = {},
+        ) {
             val sourceName = loadSource(context, appWidgetId)
             updateWidget(context, appWidgetManager, appWidgetId, "Loading", sourceName, null)
 
             thread(name = "OliloStatusWidgetRefresh") {
-                val component = fetchWidgetComponent(sourceName)
-                val displayState = component?.status?.toWidgetDisplayState()
-                val statusText = displayState?.statusText ?: "Unavailable"
-                val sourceText = component?.name ?: sourceName
-                updateWidget(
-                    context,
-                    appWidgetManager,
-                    appWidgetId,
-                    statusText,
-                    sourceText,
-                    displayState,
-                )
+                try {
+                    val component = fetchWidgetComponent(sourceName)
+                    val displayState = component?.status?.toWidgetDisplayState()
+                    val statusText = displayState?.statusText ?: "Unavailable"
+                    val sourceText = component?.name ?: sourceName
+                    updateWidget(
+                        context,
+                        appWidgetManager,
+                        appWidgetId,
+                        statusText,
+                        sourceText,
+                        displayState,
+                    )
+                } finally {
+                    onFinished()
+                }
+            }
+        }
+
+        /** Refreshes a batch and completes the pending broadcast after its final widget finishes. */
+        private fun refreshWidgets(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetIds: IntArray,
+            onFinished: () -> Unit,
+        ) {
+            val remaining = AtomicInteger(appWidgetIds.size)
+            val finishOne = {
+                if (remaining.decrementAndGet() == 0) onFinished()
+            }
+
+            appWidgetIds.forEach { appWidgetId ->
+                try {
+                    refreshWidget(context, appWidgetManager, appWidgetId, finishOne)
+                } catch (_: Throwable) {
+                    finishOne()
+                }
             }
         }
 
