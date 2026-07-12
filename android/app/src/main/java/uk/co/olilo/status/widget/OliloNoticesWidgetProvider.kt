@@ -16,9 +16,28 @@ import uk.co.olilo.status.status.readableStatus
 import uk.co.olilo.status.status.statusColor
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 class OliloNoticesWidgetProvider : AppWidgetProvider() {
+    /** Keeps periodic widget refresh work alive after the broadcast callback returns. */
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) {
+            val appWidgetIds = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS) ?: IntArray(0)
+            if (appWidgetIds.isNotEmpty()) {
+                refreshWidgets(
+                    context = context.applicationContext,
+                    appWidgetManager = AppWidgetManager.getInstance(context),
+                    appWidgetIds = appWidgetIds,
+                    onFinished = goAsync()::finish,
+                )
+                return
+            }
+        }
+
+        super.onReceive(context, intent)
+    }
+
     /** Refreshes every large notices widget instance when Android requests an update. */
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         appWidgetIds.forEach { appWidgetId -> refreshWidget(context, appWidgetManager, appWidgetId) }
@@ -44,7 +63,12 @@ class OliloNoticesWidgetProvider : AppWidgetProvider() {
         }
 
         /** Loads the selected notice type, fetches summary data, and updates the widget UI. */
-        fun refreshWidget(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
+        fun refreshWidget(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int,
+            onFinished: () -> Unit = {},
+        ) {
             val noticeType = loadNoticeType(context, appWidgetId)
             updateWidget(
                 context = context,
@@ -56,35 +80,60 @@ class OliloNoticesWidgetProvider : AppWidgetProvider() {
             )
 
             thread(name = "OliloNoticesWidgetRefresh") {
-                val summary = fetchSummary()
-                val notices = when (noticeType) {
-                    "Maintenance" -> summary?.activeMaintenances?.map {
-                        WidgetNotice(
-                            title = it.name,
-                            status = it.status,
-                            detailStatus = it.status,
-                            date = formatRemoteDate(it.updatedAt ?: it.start),
-                        )
-                    }.orEmpty()
-                    else -> summary?.activeIncidents?.map {
-                        WidgetNotice(
-                            title = it.name,
-                            status = it.status,
-                            detailStatus = it.impact ?: it.status,
-                            date = formatRemoteDate(it.updatedAt ?: it.started),
-                        )
-                    }.orEmpty()
-                }
+                try {
+                    val summary = fetchSummary()
+                    val notices = when (noticeType) {
+                        "Maintenance" -> summary?.activeMaintenances?.map {
+                            WidgetNotice(
+                                title = it.name,
+                                status = it.status,
+                                detailStatus = it.status,
+                                date = formatRemoteDate(it.updatedAt ?: it.start),
+                            )
+                        }.orEmpty()
+                        else -> summary?.activeIncidents?.map {
+                            WidgetNotice(
+                                title = it.name,
+                                status = it.status,
+                                detailStatus = it.impact ?: it.status,
+                                date = formatRemoteDate(it.updatedAt ?: it.started),
+                            )
+                        }.orEmpty()
+                    }
 
-                updateWidget(
-                    context = context,
-                    appWidgetManager = appWidgetManager,
-                    appWidgetId = appWidgetId,
-                    noticeType = noticeType,
-                    notices = notices,
-                    isLoading = false,
-                    didLoadSuccessfully = summary != null,
-                )
+                    updateWidget(
+                        context = context,
+                        appWidgetManager = appWidgetManager,
+                        appWidgetId = appWidgetId,
+                        noticeType = noticeType,
+                        notices = notices,
+                        isLoading = false,
+                        didLoadSuccessfully = summary != null,
+                    )
+                } finally {
+                    onFinished()
+                }
+            }
+        }
+
+        /** Refreshes a batch and completes the pending broadcast after its final widget finishes. */
+        private fun refreshWidgets(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetIds: IntArray,
+            onFinished: () -> Unit,
+        ) {
+            val remaining = AtomicInteger(appWidgetIds.size)
+            val finishOne = {
+                if (remaining.decrementAndGet() == 0) onFinished()
+            }
+
+            appWidgetIds.forEach { appWidgetId ->
+                try {
+                    refreshWidget(context, appWidgetManager, appWidgetId, finishOne)
+                } catch (_: Throwable) {
+                    finishOne()
+                }
             }
         }
 
