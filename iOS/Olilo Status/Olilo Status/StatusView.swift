@@ -370,29 +370,33 @@ struct StatusView: View {
                     let hasNoActiveStatusItems = visibleAffectedComponents.isEmpty && visibleIncidents.isEmpty && model.maintenances.isEmpty
 
                     ScrollView {
-                        LazyVStack(spacing: 18) {
+                        LazyVStack(spacing: 16) {
                             if let summary = model.summary {
-                                OverviewCard(
-                                    summary: summary,
-                                    displayStatus: visibleStatus,
-                                    componentCount: visibleComponentCount,
-                                    affectedCount: visibleAffectedComponents.count,
-                                    incidentCount: visibleIncidents.count,
-                                    maintenanceCount: model.maintenances.count,
-                                    lastRefreshed: model.lastRefreshed
-                                )
-                                .padding(.horizontal)
+                                if usesIPadLayout {
+                                    HStack(alignment: .top, spacing: 16) {
+                                        overviewCard(
+                                            summary: summary,
+                                            displayStatus: visibleStatus,
+                                            componentCount: visibleComponentCount,
+                                            affectedCount: visibleAffectedComponents.count,
+                                            incidentCount: visibleIncidents.count
+                                        )
+                                        statusLinksCard
+                                    }
+                                    .padding(.horizontal)
+                                } else {
+                                    overviewCard(
+                                        summary: summary,
+                                        displayStatus: visibleStatus,
+                                        componentCount: visibleComponentCount,
+                                        affectedCount: visibleAffectedComponents.count,
+                                        incidentCount: visibleIncidents.count
+                                    )
+                                    .padding(.horizontal)
 
-                                StatusLinksCard(
-                                    usesIPadLayout: usesIPadLayout,
-                                    isTerminalEnabled: terminalURL != nil,
-                                    isWikiEnabled: wikiURL != nil,
-                                    dashboardAction: { isDashboardPresented = true },
-                                    portalAction: { presentWebDestination(title: "Portal", url: portalURL) },
-                                    terminalAction: { presentWebDestination(title: "Terminal", url: terminalURL) },
-                                    wikiAction: { presentWebDestination(title: "Wiki", url: wikiURL) }
-                                )
-                                .padding(.horizontal)
+                                    statusLinksCard
+                                        .padding(.horizontal)
+                                }
 
                                 if !visibleAffectedComponents.isEmpty {
                                     StatusSectionHeader(title: "Affected Services", count: visibleAffectedComponents.count)
@@ -505,6 +509,40 @@ struct StatusView: View {
     private func presentWebDestination(title: String, url: URL?) {
         guard let url else { return }
         presentedWebDestination = StatusWebDestination(title: title, url: url)
+    }
+
+    /// Builds the overview consistently for the stacked and two-column layouts.
+    private func overviewCard(
+        summary: StatusPageSummary,
+        displayStatus: String,
+        componentCount: Int,
+        affectedCount: Int,
+        incidentCount: Int
+    ) -> some View {
+        OverviewCard(
+            summary: summary,
+            displayStatus: displayStatus,
+            componentCount: componentCount,
+            affectedCount: affectedCount,
+            incidentCount: incidentCount,
+            maintenanceCount: model.maintenances.count,
+            lastRefreshed: model.lastRefreshed
+        )
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    /// Builds the operational-links card shared by both responsive layouts.
+    private var statusLinksCard: some View {
+        StatusLinksCard(
+            usesIPadLayout: usesIPadLayout,
+            isTerminalEnabled: terminalURL != nil,
+            isWikiEnabled: wikiURL != nil,
+            dashboardAction: { isDashboardPresented = true },
+            portalAction: { presentWebDestination(title: "Portal", url: portalURL) },
+            terminalAction: { presentWebDestination(title: "Terminal", url: terminalURL) },
+            wikiAction: { presentWebDestination(title: "Wiki", url: wikiURL) }
+        )
+        .frame(maxWidth: .infinity, alignment: .top)
     }
 }
 
@@ -668,11 +706,7 @@ private struct StatusLinksCard: View {
     let wikiAction: () -> Void
 
     private var columns: [GridItem] {
-        if usesIPadLayout {
-            Array(repeating: GridItem(.flexible(minimum: 150), spacing: 12), count: 4)
-        } else {
-            [GridItem(.adaptive(minimum: 140), spacing: 10)]
-        }
+        Array(repeating: GridItem(.flexible(minimum: 100), spacing: 10), count: 2)
     }
 
     var body: some View {
@@ -1103,15 +1137,12 @@ private struct StatusCard<Content: View>: View {
 
     var body: some View {
         content
-            .padding(16)
+            .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Color.oliloCardBackground)
+                    .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
             )
     }
 }
@@ -1163,7 +1194,7 @@ private struct MetricPill: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(minHeight: 68, alignment: .topLeading)
         .padding(12)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.oliloChipBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(value)

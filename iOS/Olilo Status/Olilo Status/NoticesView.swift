@@ -105,6 +105,11 @@ private extension StatusNotice {
 
 struct NoticesView: View {
     @StateObject private var model = NoticesViewModel()
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var usesIPadLayout: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
+    }
 
     var body: some View {
         NavigationStack {
@@ -130,32 +135,28 @@ struct NoticesView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 18) {
-                            if !model.activeIncidents.isEmpty || !model.activeMaintenances.isEmpty {
-                                NoticeSectionHeader(title: "Current Notices", count: model.activeIncidents.count + model.activeMaintenances.count)
-                                ForEach(model.activeIncidents, id: \.currentNoticeListID) { incident in
-                                    ActiveIncidentNoticeCard(incident: incident)
-                                        .padding(.horizontal)
-                                }
-                                ForEach(model.activeMaintenances, id: \.currentNoticeListID) { maintenance in
-                                    ActiveMaintenanceNoticeCard(maintenance: maintenance)
-                                        .padding(.horizontal)
-                                }
+                        if usesIPadLayout {
+                            HStack(alignment: .top, spacing: 16) {
+                                currentNoticesColumn
+                                noticeHistoryColumn
                             }
-
-                            NoticeFilterBar(selectedKind: Binding(
-                                get: { model.selectedKind },
-                                set: { model.selectedKind = $0 }
-                            ))
-                                .padding(.horizontal)
-
-                            NoticeSectionHeader(title: "Notice History", count: model.filteredNotices.count)
-                            ForEach(model.filteredNotices) { notice in
-                                NoticeHistoryCard(notice: notice)
+                            .padding(16)
+                        } else {
+                            LazyVStack(spacing: 16) {
+                                if activeNoticeCount > 0 {
+                                    NoticeSectionHeader(title: "Current Notices", count: activeNoticeCount)
+                                    activeNoticeCards
+                                }
+                                noticeFilter
                                     .padding(.horizontal)
+                                NoticeSectionHeader(title: "Notice History", count: model.filteredNotices.count)
+                                ForEach(model.filteredNotices) { notice in
+                                    NoticeHistoryCard(notice: notice)
+                                        .padding(.horizontal)
+                                }
                             }
+                            .padding(.vertical, 16)
                         }
-                        .padding(.vertical, 18)
                     }
                     .scrollContentBackground(.hidden)
                 }
@@ -195,19 +196,132 @@ struct NoticesView: View {
             .background(OliloDarkGradientBackground())
         }
     }
+
+    private var activeNoticeCount: Int {
+        model.activeIncidents.count + model.activeMaintenances.count
+    }
+
+    @ViewBuilder
+    private var activeNoticeCards: some View {
+        ForEach(model.activeIncidents, id: \.currentNoticeListID) { incident in
+            ActiveIncidentNoticeCard(incident: incident)
+                .padding(.horizontal)
+        }
+        ForEach(model.activeMaintenances, id: \.currentNoticeListID) { maintenance in
+            ActiveMaintenanceNoticeCard(maintenance: maintenance)
+                .padding(.horizontal)
+        }
+    }
+
+    private var noticeFilter: some View {
+        NoticeFilterBar(selectedKind: Binding(
+            get: { model.selectedKind },
+            set: { model.selectedKind = $0 }
+        ))
+    }
+
+    private var currentNoticesColumn: some View {
+        LazyVStack(spacing: 16) {
+            NoticeSectionHeader(title: "Current Notices", count: activeNoticeCount)
+            if activeNoticeCount > 0 {
+                ForEach(model.activeIncidents, id: \.currentNoticeListID) { incident in
+                    ActiveIncidentNoticeCard(incident: incident)
+                }
+                ForEach(model.activeMaintenances, id: \.currentNoticeListID) { maintenance in
+                    ActiveMaintenanceNoticeCard(maintenance: maintenance)
+                }
+            } else {
+                EmptyCurrentNoticesCard()
+            }
+            NoticeCard { noticeFilter }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private var noticeHistoryColumn: some View {
+        LazyVStack(spacing: 16) {
+            NoticeSectionHeader(title: "Notice History", count: model.filteredNotices.count)
+            ForEach(model.filteredNotices) { notice in
+                NoticeHistoryCard(notice: notice)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+}
+
+private struct EmptyCurrentNoticesCard: View {
+    var body: some View {
+        NoticeCard {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(statusColor("OPERATIONAL"))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("No current notices")
+                        .font(.headline)
+                    Text("There are no active incidents or scheduled maintenance notices.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
 }
 
 private struct NoticeFilterBar: View {
     @Binding var selectedKind: StatusNotice.NoticeKind?
 
     var body: some View {
-        Picker("Notice type", selection: $selectedKind) {
-            Text("All").tag(StatusNotice.NoticeKind?.none)
+        HStack(spacing: 8) {
+            NoticeFilterChip(
+                title: "All",
+                isSelected: selectedKind == nil
+            ) {
+                selectedKind = nil
+            }
+
             ForEach([StatusNotice.NoticeKind.incident, .maintenance]) { kind in
-                Text(kind.rawValue).tag(Optional(kind))
+                NoticeFilterChip(
+                    title: kind.rawValue,
+                    isSelected: selectedKind == kind
+                ) {
+                    selectedKind = kind
+                }
             }
         }
-        .pickerStyle(.segmented)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Notice type")
+    }
+}
+
+private struct NoticeFilterChip: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(
+                    isSelected ? Color.oliloTheme.opacity(0.35) : Color.oliloChipBackground,
+                    in: Capsule()
+                )
+                .overlay {
+                    Capsule()
+                        .strokeBorder(
+                            isSelected ? Color.oliloTheme.opacity(0.75) : .white.opacity(0.16),
+                            lineWidth: 1
+                        )
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -458,15 +572,12 @@ private struct NoticeCard<Content: View>: View {
 
     var body: some View {
         content
-            .padding(16)
+            .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Color.oliloCardBackground)
+                    .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
             )
     }
 }

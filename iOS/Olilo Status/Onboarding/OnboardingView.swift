@@ -161,7 +161,7 @@ private struct OnboardingPageView: View {
                 }
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                .background(Color.oliloCardBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .padding(.horizontal, 24)
 
                 Spacer(minLength: 18)
