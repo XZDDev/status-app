@@ -575,7 +575,7 @@
 /* Begin XCRemoteSwiftPackageReference section */
 		36839ACC2FFB167800DE5A07 /* XCRemoteSwiftPackageReference "iperf-swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/gewill/iperf-swift.git";
+			repositoryURL = "https://github.com/XZDDev/iperf-swift";
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 1.0.0;
