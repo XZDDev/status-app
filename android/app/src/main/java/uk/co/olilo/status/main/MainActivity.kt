@@ -355,7 +355,6 @@ private fun OliloBottomNavigationBar(currentRoute: String?, navController: NavHo
                 selected = currentRoute == route.path,
                 onClick = { navController.navigateRootRoute(route) },
                 icon = { Icon(route.icon, contentDescription = route.label) },
-                label = { Text(route.label) },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = theme.accentColor,
                     selectedTextColor = theme.accentColor,

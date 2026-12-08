@@ -111,6 +111,7 @@ struct SpeedtestView: View {
     @State private var selectedPort = 5201
     @State private var selectedStreams = 8
     @State private var selectedDuration = 10
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private let server = "speedtest.as212683.net"
     private let ports = Array(5201...5210)
@@ -118,6 +119,10 @@ struct SpeedtestView: View {
     private let durationOptions = [5, 10]
     private let maxRunsPerHour = 3
     private let rateLimitWindow: TimeInterval = 60 * 60
+
+    private var usesIPadLayout: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
+    }
 
     private var rateLimitMessage: String? {
         let recentRuns = recentSpeedtestRuns()
@@ -130,44 +135,25 @@ struct SpeedtestView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(spacing: 18) {
-                    SpeedtestIntroCard()
-                        .padding(.horizontal)
-
-                    SpeedtestRunnerCard(
-                        stateLabel: model.stateLabel,
-                        isRunning: model.isRunning,
-                        latestResult: model.currentResult,
-                        errorMessage: model.errorMessage,
-                        rateLimitMessage: rateLimitMessage,
-                        canStart: rateLimitMessage == nil,
-                        startAction: {
-                            guard recordSpeedtestRun() else { return }
-                            model.start(
-                                server: server,
-                                port: selectedPort,
-                                duration: selectedDuration,
-                                streams: selectedStreams,
-                                mode: selectedMode
-                            )
-                        },
-                        stopAction: model.stop
-                    )
-                    .padding(.horizontal)
-
-                    SpeedtestConfigurationCard(
-                        selectedMode: $selectedMode,
-                        selectedPort: $selectedPort,
-                        selectedStreams: $selectedStreams,
-                        selectedDuration: $selectedDuration,
-                        isRunning: model.isRunning,
-                        ports: ports,
-                        streamOptions: streamOptions,
-                        durationOptions: durationOptions
-                    )
-                    .padding(.horizontal)
+                Group {
+                    if usesIPadLayout {
+                        HStack(alignment: .top, spacing: 16) {
+                            LazyVStack(spacing: 16) {
+                                SpeedtestIntroCard()
+                                speedtestRunnerCard
+                            }
+                            speedtestConfigurationCard
+                        }
+                        .padding(16)
+                    } else {
+                        LazyVStack(spacing: 16) {
+                            SpeedtestIntroCard()
+                            speedtestRunnerCard
+                            speedtestConfigurationCard
+                        }
+                        .padding(16)
+                    }
                 }
-                .padding(.vertical, 18)
             }
             .scrollContentBackground(.hidden)
             .navigationTitle("Speedtest")
@@ -198,6 +184,43 @@ struct SpeedtestView: View {
             .map(Date.init(timeIntervalSince1970:))
             .filter { $0 > cutoff }
             .sorted()
+    }
+
+    private var speedtestRunnerCard: some View {
+        SpeedtestRunnerCard(
+            stateLabel: model.stateLabel,
+            isRunning: model.isRunning,
+            latestResult: model.currentResult,
+            errorMessage: model.errorMessage,
+            rateLimitMessage: rateLimitMessage,
+            canStart: rateLimitMessage == nil,
+            startAction: {
+                guard recordSpeedtestRun() else { return }
+                model.start(
+                    server: server,
+                    port: selectedPort,
+                    duration: selectedDuration,
+                    streams: selectedStreams,
+                    mode: selectedMode
+                )
+            },
+            stopAction: model.stop
+        )
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private var speedtestConfigurationCard: some View {
+        SpeedtestConfigurationCard(
+            selectedMode: $selectedMode,
+            selectedPort: $selectedPort,
+            selectedStreams: $selectedStreams,
+            selectedDuration: $selectedDuration,
+            isRunning: model.isRunning,
+            ports: ports,
+            streamOptions: streamOptions,
+            durationOptions: durationOptions
+        )
+        .frame(maxWidth: .infinity, alignment: .top)
     }
 }
 
@@ -403,15 +426,12 @@ private struct SpeedtestCard<Content: View>: View {
 
     var body: some View {
         content
-            .padding(16)
+            .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Color.oliloCardBackground)
+                    .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
             )
     }
 }

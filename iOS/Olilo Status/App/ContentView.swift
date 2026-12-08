@@ -80,6 +80,16 @@ extension Color {
     static var oliloTheme: Color {
         OliloTheme.selected.accentColor
     }
+
+    /// Matches the translucent, theme-tinted surfaces used by the Android UI.
+    static var oliloCardBackground: Color {
+        OliloTheme.selected.backgroundColors[1].opacity(0.7)
+    }
+
+    /// Matches the lower-emphasis nested surfaces used inside Android cards.
+    static var oliloChipBackground: Color {
+        OliloTheme.selected.backgroundColors[1].opacity(0.35)
+    }
 }
 
 enum AppTab: Hashable {
@@ -117,19 +127,22 @@ struct ContentView: View {
         TabView(selection: $router.selectedTab) {
             StatusView()
                 .tabItem {
-                    Label("Status", systemImage: "waveform.path.ecg")
+                    Image(systemName: "waveform.path.ecg")
+                        .accessibilityLabel("Status")
                 }
                 .tag(AppTab.status)
 
             NoticesView()
                 .tabItem {
-                    Label("Notices", systemImage: "bell.badge")
+                    Image(systemName: "bell.badge")
+                        .accessibilityLabel("Notices")
                 }
                 .tag(AppTab.notices)
 
             SpeedtestView()
                 .tabItem {
-                    Label("Speedtest", systemImage: "speedometer")
+                    Image(systemName: "speedometer")
+                        .accessibilityLabel("Speedtest")
                 }
                 .tag(AppTab.speedtest)
 
@@ -137,7 +150,8 @@ struct ContentView: View {
                 isOnboardingPresented = true
             }
             .tabItem {
-                Label("Settings", systemImage: "gearshape")
+                Image(systemName: "gearshape")
+                    .accessibilityLabel("Settings")
             }
             .tag(AppTab.settings)
         }

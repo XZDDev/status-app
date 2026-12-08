@@ -4,6 +4,8 @@ local.properties
 captures/
 
 app/build/
+app/.cxx/
+app/.externalNativeBuild/
 
 # Signing + Play publishing secrets - never commit these. CI injects them.
 *.jks
