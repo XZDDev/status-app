@@ -25,7 +25,7 @@ android {
         // CI sets ANDROID_VERSION_CODE (the GitLab pipeline IID); local builds
         // fall back to 1.
         versionCode = (System.getenv("ANDROID_VERSION_CODE") ?: "1").toInt()
-        versionName = "2.1"
+        versionName = "2.2"
 
         externalNativeBuild {
             cmake {
@@ -91,21 +91,21 @@ play {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.06.00"))
-    implementation(platform("com.google.firebase:firebase-bom:34.15.0"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.core:core-ktx:1.19.0")
-    implementation("androidx.fragment:fragment:1.8.9")
+    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.fragment:fragment:1.9.1")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
-    implementation("androidx.navigation:navigation-compose:2.9.8")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
     implementation("com.google.firebase:firebase-messaging")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

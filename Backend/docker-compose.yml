@@ -43,7 +43,7 @@ services:
   # certificate (Authenticated Origin Pulls), so the origin can't be reached
   # directly, bypassing Cloudflare. See proxy/README.md for setup.
   proxy:
-    image: nginx:1.27-alpine
+    image: nginx:1.29-alpine
     restart: unless-stopped
     # Starts by default. Needs the Cloudflare certs in proxy/ and PROXY_DOMAIN
     # set, or nginx exits on a missing certificate file (see proxy/README.md).

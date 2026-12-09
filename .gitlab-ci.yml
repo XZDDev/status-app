@@ -36,10 +36,10 @@ variables:
   # versionCode (offset + CI_PIPELINE_IID) is computed in before_script.
   ANDROID_VERSION_CODE_OFFSET: "1000"
 
-# JDK 21 base image (the Gradle toolchain targets JDK 21) plus an on-demand
+# JDK 25 base image (current LTS; Gradle and the Android build plugins support it) plus an on-demand
 # Android SDK install. Caches keep the SDK and Gradle artifacts between runs.
 default:
-  image: eclipse-temurin:21-jdk
+  image: eclipse-temurin:25-jdk
   cache:
     key: "olilo-android"
     paths:

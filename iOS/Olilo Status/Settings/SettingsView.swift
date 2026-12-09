@@ -112,7 +112,7 @@ struct SettingsView: View {
 
                 VStack(spacing: 10) {
                     SettingsLogo()
-                    Text("© 2026 Olilo UK & Ireland Ltd. Company number: 16352417")
+                    Text("© 2026-2027 Olilo UK & Ireland Ltd. Company number: 16352417")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -190,7 +190,7 @@ struct SettingsView: View {
                 }
                 .accessibilityLabel("App version \(appVersion)")
             SettingsLogo()
-            Text("© 2026 Olilo UK & Ireland Ltd. Company number: 16352417")
+            Text("© 2026-2027 Olilo UK & Ireland Ltd. Company number: 16352417")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

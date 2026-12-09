@@ -2468,7 +2468,7 @@ private fun SettingsScreen(navController: NavHostController) {
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "(c) 2026 Olilo UK & Ireland Ltd. Company number: 16352417",
+                    "© 2026-2027 Olilo UK & Ireland Ltd. Company number: 16352417",
                     color = Color(0xFFCEC1D8),
                     style = MaterialTheme.typography.bodySmall,
                 )
