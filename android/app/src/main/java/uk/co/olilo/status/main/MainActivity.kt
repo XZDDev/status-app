@@ -21,10 +21,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -117,6 +119,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -1894,8 +1900,6 @@ private fun DetailRows(rows: List<Pair<String, String?>>) {
 private enum class SpeedtestMode(val label: String) {
     Upload("Upload"),
     Download("Download"),
-    MultiUpload("Multi-Stream Upload"),
-    MultiDownload("Multi-Stream Download"),
 }
 
 /** Renders the iperf3 speedtest setup surface. */
@@ -1907,6 +1911,7 @@ private fun SpeedtestScreen() {
     val streamOptions = listOf(1, 8, 16, 32)
     val durationOptions = listOf(5, 10)
     var selectedMode by remember { mutableStateOf(SpeedtestMode.Download) }
+    var usesMultipleStreams by remember { mutableStateOf(false) }
     var selectedPort by remember { mutableIntStateOf(5201) }
     var selectedStreams by remember { mutableIntStateOf(8) }
     var selectedDuration by remember { mutableIntStateOf(10) }
@@ -1914,7 +1919,6 @@ private fun SpeedtestScreen() {
     var currentSpeedtestResult by remember { mutableStateOf<AndroidSpeedtestResult?>(null) }
     var speedtestRunTimestamps by remember { mutableStateOf(loadSpeedtestRunTimestamps(context)) }
     val coroutineScope = rememberCoroutineScope()
-    val usesMultiStream = selectedMode == SpeedtestMode.MultiUpload || selectedMode == SpeedtestMode.MultiDownload
     val isRunning = speedtestState is AndroidSpeedtestState.Running
     val rateLimitMessage = speedtestRateLimitMessage(speedtestRunTimestamps)
     val usesFoldableLayout = usesFoldableContentLayout()
@@ -1936,6 +1940,7 @@ private fun SpeedtestScreen() {
                     port = selectedPort,
                     duration = selectedDuration,
                     streams = selectedStreams,
+                    usesMultipleStreams = usesMultipleStreams,
                     mode = selectedMode,
                     onProgress = { result ->
                         coroutineScope.launch {
@@ -1951,11 +1956,12 @@ private fun SpeedtestScreen() {
     fun SpeedtestIntroCard() {
         StatusCard {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Olilo Public Speed Test", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Check your connection", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    "Test directly against the Olilo network. Please use responsibly, abuse will result in the speedtest being removed from Olilo Status.",
+                    "Measure your download or upload speed to the Olilo network. For a fair result, pause other large downloads and stay near your Wi-Fi router.",
                     color = Color(0xFFCEC1D8),
                 )
+                Text("Tests are limited to 3 per hour.", style = MaterialTheme.typography.labelMedium, color = Color(0xFFCEC1D8))
             }
         }
     }
@@ -1979,11 +1985,12 @@ private fun SpeedtestScreen() {
             selectedStreams = selectedStreams,
             selectedDuration = selectedDuration,
             isRunning = isRunning,
-            usesMultiStream = usesMultiStream,
+            usesMultiStream = usesMultipleStreams,
             ports = ports,
             streamOptions = streamOptions,
             durationOptions = durationOptions,
             onModeSelected = { selectedMode = it },
+            onMultiStreamChanged = { usesMultipleStreams = it },
             onPortSelected = { selectedPort = it },
             onStreamsSelected = { selectedStreams = it },
             onDurationSelected = { selectedDuration = it },
@@ -2036,6 +2043,7 @@ private sealed interface AndroidSpeedtestState {
 
 private data class AndroidSpeedtestResult(
     val throughput: String,
+    val speedMbps: Double,
     val transferred: String,
     val duration: String,
     val streams: String,
@@ -2047,6 +2055,7 @@ private suspend fun runAndroidSpeedtest(
     port: Int,
     duration: Int,
     streams: Int,
+    usesMultipleStreams: Boolean,
     mode: SpeedtestMode,
     onProgress: (AndroidSpeedtestResult) -> Unit,
 ): AndroidSpeedtestState = withContext(Dispatchers.IO) {
@@ -2057,6 +2066,7 @@ private suspend fun runAndroidSpeedtest(
         port = port,
         duration = duration,
         streams = streams,
+        usesMultipleStreams = usesMultipleStreams,
         mode = mode,
     )
     try {
@@ -2067,7 +2077,7 @@ private suspend fun runAndroidSpeedtest(
                     output.append(line)
                     parseAndroidIperfResult(
                         output = output.toString(),
-                        streams = if (mode == SpeedtestMode.MultiUpload || mode == SpeedtestMode.MultiDownload) streams else 1,
+                        streams = if (usesMultipleStreams) streams else 1,
                     )?.let(onProgress)
                 }
 
@@ -2091,12 +2101,13 @@ private suspend fun runAndroidSpeedtest(
         AndroidSpeedtestState.Finished(
             parseAndroidIperfResult(
                 output = finalOutput,
-                streams = if (mode == SpeedtestMode.MultiUpload || mode == SpeedtestMode.MultiDownload) streams else 1,
+                streams = if (usesMultipleStreams) streams else 1,
             ) ?: AndroidSpeedtestResult(
                 throughput = "No throughput reported",
+                speedMbps = 0.0,
                 transferred = "-",
                 duration = "${duration}s",
-                streams = if (mode == SpeedtestMode.MultiUpload || mode == SpeedtestMode.MultiDownload) streams.toString() else "1",
+                streams = if (usesMultipleStreams) streams.toString() else "1",
             )
         )
     }
@@ -2108,6 +2119,7 @@ private fun buildAndroidIperfArguments(
     port: Int,
     duration: Int,
     streams: Int,
+    usesMultipleStreams: Boolean,
     mode: SpeedtestMode,
 ): Array<String> = buildList {
     add("iperf3")
@@ -2119,11 +2131,11 @@ private fun buildAndroidIperfArguments(
     add(duration.toString())
     add("-i")
     add("1")
-    if (mode == SpeedtestMode.MultiUpload || mode == SpeedtestMode.MultiDownload) {
+    if (usesMultipleStreams) {
         add("-P")
         add(streams.toString())
     }
-    if (mode == SpeedtestMode.Download || mode == SpeedtestMode.MultiDownload) {
+    if (mode == SpeedtestMode.Download) {
         add("-R")
     }
 }.toTypedArray()
@@ -2137,6 +2149,11 @@ private fun parseAndroidIperfResult(output: String, streams: Int): AndroidSpeedt
             resultPattern.find(line)?.let { match ->
                 AndroidSpeedtestResult(
                     throughput = "${match.groupValues[5]} ${match.groupValues[6]}",
+                    speedMbps = match.groupValues[5].toDouble() * when (match.groupValues[6]) {
+                        "Kbits/sec" -> 0.001
+                        "Gbits/sec" -> 1000.0
+                        else -> 1.0
+                    },
                     transferred = "${match.groupValues[3]} ${match.groupValues[4]}",
                     duration = "${match.groupValues[2]}s",
                     streams = streams.toString(),
@@ -2165,16 +2182,19 @@ private fun AndroidSpeedtestRunnerCard(
                     CircularProgressIndicator(color = LocalOliloTheme.current.accentColor, modifier = Modifier.size(22.dp))
                 }
             }
+            AndroidSpeedtestGauge(speedMbps = liveResult?.speedMbps, isRunning = isRunning)
             when (state) {
                 AndroidSpeedtestState.Ready -> Text(
-                    "Run a short test against the selected Olilo speedtest port. Avoid long duration tests on busy ports.",
+                    "Your live speed will appear here when the test starts.",
                     color = Color(0xFFCEC1D8),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 AndroidSpeedtestState.Running -> {
                     if (liveResult != null) {
                         SpeedtestMetricGrid(liveResult)
                     } else {
-                        Text("Testing against the Olilo network...", color = Color(0xFFCEC1D8))
+                        Text("Connecting to the Olilo speedtest server...", color = Color(0xFFCEC1D8), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                     }
                 }
                 is AndroidSpeedtestState.Finished -> SpeedtestMetricGrid(state.result)
@@ -2188,11 +2208,69 @@ private fun AndroidSpeedtestRunnerCard(
                 enabled = !isRunning && canStart,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (isRunning) "Running..." else "Run Test")
+                Text(if (isRunning) "Running..." else "Start speed test")
             }
         }
     }
 }
+
+@Composable
+private fun AndroidSpeedtestGauge(speedMbps: Double?, isRunning: Boolean) {
+    val maximumMbps = 5000.0
+    val targetProgress = ((speedMbps ?: 0.0) / maximumMbps).toFloat().coerceIn(0f, 1f)
+    val progress by animateFloatAsState(targetValue = targetProgress, label = "speed gauge")
+    val accent = LocalOliloTheme.current.accentColor
+    Box(
+        contentAlignment = Alignment.BottomCenter,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(176.dp)
+            .semantics {
+                contentDescription = speedMbps?.let { "Speed ${formatGaugeSpeed(it)} megabits per second" }
+                    ?: if (isRunning) "Connecting to speed test" else "Speed test ready"
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val diameter = minOf(size.width - 32.dp.toPx(), (size.height - 12.dp.toPx()) * 2)
+            val radius = diameter / 2
+            val centerX = size.width / 2
+            val centerY = size.height - 12.dp.toPx()
+            val left = centerX - radius
+            val top = centerY - radius
+            drawArc(
+                color = Color.White.copy(alpha = 0.14f), startAngle = 180f, sweepAngle = -180f,
+                useCenter = false, topLeft = Offset(left, top), size = Size(diameter, diameter),
+                style = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round),
+            )
+            if (speedMbps != null) {
+                drawArc(
+                    color = accent, startAngle = 180f, sweepAngle = -180f * progress,
+                    useCenter = false, topLeft = Offset(left, top), size = Size(diameter, diameter),
+                    style = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round),
+                )
+                val angle = Math.PI - progress.toDouble() * Math.PI
+                drawLine(
+                    color = Color.White,
+                    start = Offset(centerX, centerY),
+                    end = Offset(centerX + kotlin.math.cos(angle).toFloat() * radius * 0.68f, centerY - kotlin.math.sin(angle).toFloat() * radius * 0.68f),
+                    strokeWidth = 3.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+                drawCircle(color = Color.White, radius = 6.dp.toPx(), center = Offset(centerX, centerY))
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 2.dp)) {
+            Text(speedMbps?.let(::formatGaugeSpeed) ?: "--", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+            Text(if (speedMbps == null && isRunning) "CONNECTING" else "Mbps", style = MaterialTheme.typography.labelSmall, color = Color(0xFFCEC1D8))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("0", style = MaterialTheme.typography.labelSmall, color = Color(0xFFCEC1D8))
+                Text("${maximumMbps.toInt()} Mbps", style = MaterialTheme.typography.labelSmall, color = Color(0xFFCEC1D8))
+            }
+        }
+    }
+}
+
+private fun formatGaugeSpeed(speedMbps: Double): String = if (speedMbps >= 100) "%.0f".format(speedMbps) else "%.1f".format(speedMbps)
 
 private fun androidSpeedtestStateLabel(state: AndroidSpeedtestState): String = when (state) {
     AndroidSpeedtestState.Ready -> "Ready"
@@ -2244,47 +2322,45 @@ private fun SpeedtestConfigurationCard(
     streamOptions: List<Int>,
     durationOptions: List<Int>,
     onModeSelected: (SpeedtestMode) -> Unit,
+    onMultiStreamChanged: (Boolean) -> Unit,
     onPortSelected: (Int) -> Unit,
     onStreamsSelected: (Int) -> Unit,
     onDurationSelected: (Int) -> Unit,
 ) {
     StatusCard {
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Text("Speedtest Configuration", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Test options", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Test Type", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("What do you want to measure?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SpeedtestMode.entries.forEach { mode ->
                         SpeedtestSelectionRow(
                             title = mode.label,
                             selected = selectedMode == mode,
                             enabled = !isRunning,
                             onClick = { onModeSelected(mode) },
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
+                Text(
+                    if (selectedMode == SpeedtestMode.Download) "How quickly your device receives data." else "How quickly your device sends data.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFCEC1D8),
+                )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Available Ports", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ports.forEach { port ->
-                        SpeedtestFilterChip(
-                            selected = selectedPort == port,
-                            label = port.toString(),
-                            enabled = !isRunning,
-                            onClick = { onPortSelected(port) },
-                        )
-                    }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Use multiple connections", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text("May improve results on very fast links.", style = MaterialTheme.typography.bodySmall, color = Color(0xFFCEC1D8))
                 }
+                Switch(checked = usesMultiStream, onCheckedChange = onMultiStreamChanged, enabled = !isRunning)
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Test Streams", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            if (usesMultiStream) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Number of connections", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -2301,7 +2377,7 @@ private fun SpeedtestConfigurationCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Test Duration", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text("Test length", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -2309,10 +2385,26 @@ private fun SpeedtestConfigurationCard(
                     durationOptions.forEach { duration ->
                         SpeedtestFilterChip(
                             selected = selectedDuration == duration,
-                            label = "${duration}s",
+                            label = "$duration sec",
                             enabled = !isRunning,
                             onClick = { onDurationSelected(duration) },
                         )
+                    }
+                }
+                Text("A short test is kinder to the shared speedtest server.", style = MaterialTheme.typography.bodySmall, color = Color(0xFFCEC1D8))
+            }
+
+            var showPorts by remember { mutableStateOf(false) }
+            TextButton(onClick = { showPorts = !showPorts }, enabled = !isRunning) {
+                Text(if (showPorts) "Hide advanced port options" else "Advanced: test port $selectedPort")
+            }
+            if (showPorts) {
+                Text("Change this only if the selected port is unavailable.", style = MaterialTheme.typography.bodySmall, color = Color(0xFFCEC1D8))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ports.forEach { port ->
+                        SpeedtestFilterChip(selected = selectedPort == port, label = port.toString(), enabled = !isRunning) {
+                            onPortSelected(port)
+                        }
                     }
                 }
             }
@@ -2326,13 +2418,14 @@ private fun SpeedtestSelectionRow(
     title: String,
     selected: Boolean,
     enabled: Boolean = true,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Surface(
         onClick = { if (enabled) onClick() },
         color = if (selected) LocalOliloTheme.current.accentColor.copy(alpha = 0.25f) else themedChipColor(),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

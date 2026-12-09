@@ -6,8 +6,6 @@ import UIKit
 private enum SpeedtestMode: String, CaseIterable, Identifiable {
     case upload = "Upload"
     case download = "Download"
-    case multiUpload = "Multi-Stream Upload"
-    case multiDownload = "Multi-Stream Download"
 
     var id: String { rawValue }
 
@@ -15,18 +13,10 @@ private enum SpeedtestMode: String, CaseIterable, Identifiable {
         switch self {
         case .upload: return "arrow.up.circle"
         case .download: return "arrow.down.circle"
-        case .multiUpload: return "arrow.up.arrow.down.circle"
-        case .multiDownload: return "arrow.up.arrow.down.circle"
         }
     }
 
-    var isReverse: Bool {
-        self == .download || self == .multiDownload
-    }
-
-    var usesMultipleStreams: Bool {
-        self == .multiUpload || self == .multiDownload
-    }
+    var isReverse: Bool { self == .download }
 }
 
 @MainActor
@@ -54,7 +44,7 @@ private final class SpeedtestViewModel: ObservableObject {
         }
     }
 
-    func start(server: String, port: Int, duration: Int, streams: Int, mode: SpeedtestMode) {
+    func start(server: String, port: Int, duration: Int, streams: Int, usesMultipleStreams: Bool, mode: SpeedtestMode) {
         stop()
         errorMessage = nil
         currentResult = nil
@@ -66,7 +56,7 @@ private final class SpeedtestViewModel: ObservableObject {
         configuration.port = port
         configuration.prot = .tcp
         configuration.reverse = mode.isReverse ? .download : .upload
-        configuration.numStreams = mode.usesMultipleStreams ? streams : 1
+        configuration.numStreams = usesMultipleStreams ? streams : 1
         configuration.duration = TimeInterval(duration)
         configuration.timeout = 5
         configuration.reporterInterval = 1
@@ -108,6 +98,7 @@ struct SpeedtestView: View {
     @StateObject private var model = SpeedtestViewModel()
     @AppStorage("speedtestRunTimestamps") private var speedtestRunTimestamps = ""
     @State private var selectedMode: SpeedtestMode = .download
+    @State private var usesMultipleStreams = false
     @State private var selectedPort = 5201
     @State private var selectedStreams = 8
     @State private var selectedDuration = 10
@@ -201,6 +192,7 @@ struct SpeedtestView: View {
                     port: selectedPort,
                     duration: selectedDuration,
                     streams: selectedStreams,
+                    usesMultipleStreams: usesMultipleStreams,
                     mode: selectedMode
                 )
             },
@@ -212,6 +204,7 @@ struct SpeedtestView: View {
     private var speedtestConfigurationCard: some View {
         SpeedtestConfigurationCard(
             selectedMode: $selectedMode,
+            usesMultipleStreams: $usesMultipleStreams,
             selectedPort: $selectedPort,
             selectedStreams: $selectedStreams,
             selectedDuration: $selectedDuration,
@@ -228,9 +221,12 @@ private struct SpeedtestIntroCard: View {
     var body: some View {
         SpeedtestCard {
             VStack(alignment: .leading, spacing: 12) {
-                Label("Olilo Public Speed Test", systemImage: "speedometer")
+                Label("Check your connection", systemImage: "speedometer")
                     .font(.title3.weight(.bold))
-                Text("Test directly against the Olilo network. Please use responsibly, abuse will result in the speedtest being removed from Olilo Status.")
+                Text("Measure your download or upload speed to the Olilo network. For a fair result, pause other large downloads and stay near your Wi-Fi router.")
+                    .foregroundStyle(.secondary)
+                Label("Tests are limited to 3 per hour.", systemImage: "info.circle")
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
@@ -239,6 +235,7 @@ private struct SpeedtestIntroCard: View {
 
 private struct SpeedtestConfigurationCard: View {
     @Binding var selectedMode: SpeedtestMode
+    @Binding var usesMultipleStreams: Bool
     @Binding var selectedPort: Int
     @Binding var selectedStreams: Int
     @Binding var selectedDuration: Int
@@ -250,72 +247,86 @@ private struct SpeedtestConfigurationCard: View {
     var body: some View {
         SpeedtestCard {
             VStack(alignment: .leading, spacing: 18) {
-                Text("Speedtest Configuration")
+                Text("Test options")
                     .font(.headline)
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Test Type")
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("What do you want to measure?")
                         .font(.subheadline.weight(.semibold))
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
+                    HStack(spacing: 10) {
                         ForEach(SpeedtestMode.allCases) { mode in
-                            SpeedtestModeButton(
-                                mode: mode,
-                                isSelected: selectedMode == mode,
-                                isEnabled: !isRunning
-                            ) {
+                            SpeedtestModeButton(mode: mode, isSelected: selectedMode == mode, isEnabled: !isRunning) {
                                 selectedMode = mode
                             }
                         }
                     }
+                    Text(selectedMode == .download
+                         ? "How quickly your device can receive data."
+                         : "How quickly your device can send data.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Available Ports")
-                        .font(.subheadline.weight(.semibold))
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 8)], spacing: 8) {
-                        ForEach(ports, id: \.self) { port in
-                            SpeedtestOptionButton(
-                                title: "\(port)",
-                                isSelected: selectedPort == port,
-                                isEnabled: !isRunning
-                            ) {
-                                selectedPort = port
+                Toggle(isOn: $usesMultipleStreams) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Use multiple connections")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Can improve results on very fast connections.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(isRunning)
+                .tint(Color.oliloTheme)
+
+                if usesMultipleStreams {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Number of connections")
+                            .font(.subheadline.weight(.semibold))
+                        HStack(spacing: 8) {
+                            ForEach(streamOptions, id: \.self) { streams in
+                                SpeedtestOptionButton(title: "\(streams)", isSelected: selectedStreams == streams, isEnabled: !isRunning) {
+                                    selectedStreams = streams
+                                }
                             }
                         }
                     }
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Test Streams")
-                        .font(.subheadline.weight(.semibold))
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 8)], spacing: 8) {
-                        ForEach(streamOptions, id: \.self) { streams in
-                            SpeedtestOptionButton(
-                                title: "\(streams)",
-                                isSelected: selectedStreams == streams,
-                                isEnabled: selectedMode.usesMultipleStreams && !isRunning
-                            ) {
-                                selectedStreams = streams
-                            }
-                        }
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Test Duration")
+                    Text("Test length")
                         .font(.subheadline.weight(.semibold))
                     HStack(spacing: 8) {
                         ForEach(durationOptions, id: \.self) { duration in
-                            SpeedtestOptionButton(
-                                title: "\(duration)s",
-                                isSelected: selectedDuration == duration,
-                                isEnabled: !isRunning
-                            ) {
+                            SpeedtestOptionButton(title: "\(duration) sec", isSelected: selectedDuration == duration, isEnabled: !isRunning) {
                                 selectedDuration = duration
                             }
                         }
                     }
+                    Text("A short test is kinder to the shared speedtest server.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
+
+                DisclosureGroup("Advanced: test port \(selectedPort)") {
+                    Text("Change this only if the selected port is unavailable.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(ports, id: \.self) { port in
+                                SpeedtestOptionButton(title: "\(port)", isSelected: selectedPort == port, isEnabled: !isRunning) {
+                                    selectedPort = port
+                                }
+                                .frame(width: 64)
+                            }
+                        }
+                        .padding(.vertical, 8)
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+                .tint(.secondary)
             }
         }
     }
@@ -333,9 +344,9 @@ private struct SpeedtestRunnerCard: View {
 
     var body: some View {
         SpeedtestCard {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .center, spacing: 14) {
                 HStack {
-                    Label(stateLabel, systemImage: isRunning ? "dot.radiowaves.left.and.right" : "checkmark.circle")
+                    Label(stateLabel, systemImage: isRunning ? "dot.radiowaves.left.and.right" : "speedometer")
                         .font(.headline)
                     Spacer()
                     if isRunning {
@@ -343,6 +354,9 @@ private struct SpeedtestRunnerCard: View {
                             .tint(Color.oliloTheme)
                     }
                 }
+
+                SpeedtestGauge(speedMbps: latestResult?.throughput.Mbps, isRunning: isRunning)
+                    .frame(height: 180)
 
                 if let latestResult {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
@@ -352,9 +366,10 @@ private struct SpeedtestRunnerCard: View {
                         SpeedtestMetricTile(title: "Streams", value: "\(latestResult.streams.count)")
                     }
                 } else {
-                    Text("Run a short test against the selected Olilo speedtest port. Avoid long duration tests on busy ports.")
+                    Text(isRunning ? "Connecting to the Olilo speedtest server..." : "Your live speed will appear here when the test starts.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
 
                 if let errorMessage {
@@ -372,10 +387,11 @@ private struct SpeedtestRunnerCard: View {
                 Button {
                     isRunning ? stopAction() : startAction()
                 } label: {
-                    Label(isRunning ? "Stop Test" : "Run Test", systemImage: isRunning ? "stop.fill" : "play.fill")
+                    Label(isRunning ? "Stop test" : "Start speed test", systemImage: isRunning ? "stop.fill" : "speedometer")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .tint(isRunning ? .red : Color.oliloTheme)
                 .disabled(!isRunning && !canStart)
             }
@@ -395,6 +411,86 @@ private struct SpeedtestRunnerCard: View {
         formatter.countStyle = .file
         return formatter.string(fromByteCount: Int64(bytes))
     }
+}
+
+private struct SpeedtestGauge: View {
+    let speedMbps: Double?
+    let isRunning: Bool
+
+    private let maximumMbps = 5000.0
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let inset: CGFloat = 12
+            let radius = min(size.width / 2 - inset, size.height - inset)
+            let center = CGPoint(x: size.width / 2, y: size.height - inset)
+            let progress = min(max((speedMbps ?? 0) / maximumMbps, 0), 1)
+
+            ZStack {
+                Canvas { context, _ in
+                    let track = gaugeArc(center: center, radius: radius, progress: 1)
+                    context.stroke(track, with: .color(.white.opacity(0.14)), style: StrokeStyle(lineWidth: 14, lineCap: .round))
+
+                    if speedMbps != nil {
+                        let value = gaugeArc(center: center, radius: radius, progress: progress)
+                        context.stroke(value, with: .color(Color.oliloTheme), style: StrokeStyle(lineWidth: 14, lineCap: .round))
+                        let angle = .pi - progress * .pi
+                        var needle = Path()
+                        needle.move(to: center)
+                        needle.addLine(to: CGPoint(x: center.x + CGFloat(cos(angle)) * radius * 0.68,
+                                                   y: center.y - CGFloat(sin(angle)) * radius * 0.68))
+                        context.stroke(needle, with: .color(.white), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        context.fill(Path(ellipseIn: CGRect(x: center.x - 6, y: center.y - 6, width: 12, height: 12)), with: .color(.white))
+                    }
+                }
+
+                VStack(spacing: 2) {
+                    Spacer(minLength: 0)
+                    Text(speedMbps.map(formattedGaugeSpeed) ?? "--")
+                        .font(.system(size: 42, weight: .bold, design: .rounded))
+                        .contentTransition(.numericText())
+                    Text(speedMbps == nil ? (isRunning ? "CONNECTING" : "Mbps") : "Mbps")
+                        .font(.caption.weight(.semibold))
+                        .tracking(1.2)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Text("0")
+                        Spacer()
+                        Text("\(Int(maximumMbps)) Mbps")
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
+                }
+                .padding(.bottom, 4)
+            }
+            .frame(width: size.width, height: size.height)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(speedMbps.map { "Speed \(formattedGaugeSpeed($0)) megabits per second" } ?? (isRunning ? "Connecting to speed test" : "Speed test ready"))
+        }
+    }
+}
+
+private func gaugeArc(center: CGPoint, radius: CGFloat, progress: Double) -> Path {
+    var path = Path()
+    let segments = max(1, Int(progress * 60))
+    for segment in 0...segments {
+        let fraction = progress * Double(segment) / Double(segments)
+        let angle = .pi - fraction * .pi
+        let point = CGPoint(x: center.x + CGFloat(cos(angle)) * radius,
+                            y: center.y - CGFloat(sin(angle)) * radius)
+        if segment == 0 {
+            path.move(to: point)
+        } else {
+            path.addLine(to: point)
+        }
+    }
+    return path
+}
+
+private func formattedGaugeSpeed(_ speedMbps: Double) -> String {
+    speedMbps >= 100 ? String(format: "%.0f", speedMbps) : String(format: "%.1f", speedMbps)
 }
 
 private struct SpeedtestMetricTile: View {
