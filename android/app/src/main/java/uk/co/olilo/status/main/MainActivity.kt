@@ -23,6 +23,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -33,6 +34,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -45,6 +47,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -59,6 +62,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Email
@@ -139,6 +143,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -831,20 +836,106 @@ private fun OpenUrlButton(
 
 /** Provides the shared translucent card container used by app sections. */
 @Composable
-private fun StatusCard(content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = themedCardColor(),
-            contentColor = Color.White,
+private fun StatusCard(animateThemeGlyph: Boolean = false, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = themedCardColor(),
+                contentColor = Color.White,
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        ) {
+            Box(modifier = Modifier.padding(18.dp)) {
+                content()
+            }
+        }
+        if (animateThemeGlyph) ThemeOrbitingGlyph(Modifier.matchParentSize())
+    }
+}
+
+/** Carries a decorative, theme-coloured sparkle around the overview card edge. */
+@Composable
+private fun ThemeOrbitingGlyph(modifier: Modifier = Modifier) {
+    val theme = LocalOliloTheme.current
+    val transition = rememberInfiniteTransition(label = "Theme glyph orbit")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 10_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-    ) {
-        Box(modifier = Modifier.padding(18.dp)) {
-            content()
+        label = "Theme glyph orbit phase",
+    )
+
+    BoxWithConstraints(modifier = modifier) {
+        val density = LocalDensity.current
+        val widthPx = with(density) { maxWidth.toPx() }
+        val heightPx = with(density) { maxHeight.toPx() }
+        val radiusPx = with(density) { 20.dp.toPx() }
+        val insetPx = with(density) { 8.dp.toPx() }
+        val center = pointOnRoundedRect(phase, widthPx, heightPx, radiusPx, insetPx)
+        val halfGlyphPx = with(density) { 11.dp.roundToPx() }
+
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(center.x.toInt() - halfGlyphPx, center.y.toInt() - halfGlyphPx) }
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(theme.accentColor.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = theme.accentColor,
+                modifier = Modifier
+                    .size(13.dp)
+                    .graphicsLayer { rotationZ = phase * 360f },
+            )
         }
     }
+}
+
+private fun pointOnRoundedRect(phase: Float, width: Float, height: Float, requestedRadius: Float, inset: Float): Offset {
+    val radius = minOf(requestedRadius, (width - 2 * inset) / 2, (height - 2 * inset) / 2)
+    if (radius <= 0f) return Offset(width / 2, height / 2)
+    val left = inset
+    val top = inset
+    val right = width - inset
+    val bottom = height - inset
+    val horizontal = (right - left - 2 * radius).coerceAtLeast(0f)
+    val vertical = (bottom - top - 2 * radius).coerceAtLeast(0f)
+    val corner = Math.PI.toFloat() * radius / 2
+    var distance = phase * (2 * horizontal + 2 * vertical + 4 * corner)
+
+    if (distance < horizontal) return Offset(left + radius + distance, top)
+    distance -= horizontal
+    if (distance < corner) {
+        val angle = -Math.PI.toFloat() / 2 + distance / radius
+        return Offset(right - radius + radius * kotlin.math.cos(angle.toDouble()).toFloat(), top + radius + radius * kotlin.math.sin(angle.toDouble()).toFloat())
+    }
+    distance -= corner
+    if (distance < vertical) return Offset(right, top + radius + distance)
+    distance -= vertical
+    if (distance < corner) {
+        val angle = distance / radius
+        return Offset(right - radius + radius * kotlin.math.cos(angle.toDouble()).toFloat(), bottom - radius + radius * kotlin.math.sin(angle.toDouble()).toFloat())
+    }
+    distance -= corner
+    if (distance < horizontal) return Offset(right - radius - distance, bottom)
+    distance -= horizontal
+    if (distance < corner) {
+        val angle = Math.PI.toFloat() / 2 + distance / radius
+        return Offset(left + radius + radius * kotlin.math.cos(angle.toDouble()).toFloat(), bottom - radius + radius * kotlin.math.sin(angle.toDouble()).toFloat())
+    }
+    distance -= corner
+    if (distance < vertical) return Offset(left, bottom - radius - distance)
+    distance -= vertical
+    val angle = Math.PI.toFloat() + distance / radius
+    return Offset(left + radius + radius * kotlin.math.cos(angle.toDouble()).toFloat(), top + radius + radius * kotlin.math.sin(angle.toDouble()).toFloat())
 }
 
 /** Displays a section title with a count and optional trailing action. */
@@ -1074,19 +1165,17 @@ private fun StatusScreen(navController: NavHostController, viewModel: StatusView
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            state.summary?.let { summary ->
+            state.summary?.let {
                 if (usesFoldableLayout) {
                     item {
                         FoldableContentRow(
                             first = {
                                 OverviewCard(
-                                    summary = summary,
                                     state = state,
                                     displayStatus = visibleStatus,
                                     componentCount = visibleComponentCount,
                                     affectedCount = visibleAffected.size,
                                     incidentCount = visibleIncidents.size,
-                                    navController = navController,
                                 )
                             },
                             second = { StatusLinksCard(navController) },
@@ -1095,13 +1184,11 @@ private fun StatusScreen(navController: NavHostController, viewModel: StatusView
                 } else {
                     item {
                         OverviewCard(
-                            summary = summary,
                             state = state,
                             displayStatus = visibleStatus,
                             componentCount = visibleComponentCount,
                             affectedCount = visibleAffected.size,
                             incidentCount = visibleIncidents.size,
-                            navController = navController,
                         )
                     }
                     item { StatusLinksCard(navController) }
@@ -1381,15 +1468,13 @@ private fun ComponentCategoryCard(components: List<StatusComponent>) {
 /** Displays the overall status summary and headline metrics. */
 @Composable
 private fun OverviewCard(
-    summary: StatusPageSummary,
     state: StatusScreenState,
     displayStatus: String,
     componentCount: Int,
     affectedCount: Int,
     incidentCount: Int,
-    navController: NavHostController,
 ) {
-    StatusCard {
+    StatusCard(animateThemeGlyph = true) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 PulsingStatusIcon(displayStatus)
@@ -1414,12 +1499,8 @@ private fun OverviewCard(
                 MetricTile("Maintenance", state.maintenances.size.toString(), Modifier.weight(1f))
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OpenUrlButton("Olilo Status", summary.page.url, navController, Icons.Filled.Dashboard)
-                Spacer(Modifier.weight(1f))
-                formatTime(state.lastRefreshedMillis)?.let {
-                    Text("Updated $it", style = MaterialTheme.typography.labelMedium, color = Color(0xFFCEC1D8))
-                }
+            formatTime(state.lastRefreshedMillis)?.let {
+                Text("Updated $it", style = MaterialTheme.typography.labelMedium, color = Color(0xFFCEC1D8), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
             }
         }
     }

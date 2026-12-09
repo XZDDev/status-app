@@ -371,11 +371,10 @@ struct StatusView: View {
 
                     ScrollView {
                         LazyVStack(spacing: 16) {
-                            if let summary = model.summary {
+                            if model.summary != nil {
                                 if usesIPadLayout {
                                     HStack(alignment: .top, spacing: 16) {
                                         overviewCard(
-                                            summary: summary,
                                             displayStatus: visibleStatus,
                                             componentCount: visibleComponentCount,
                                             affectedCount: visibleAffectedComponents.count,
@@ -386,7 +385,6 @@ struct StatusView: View {
                                     .padding(.horizontal)
                                 } else {
                                     overviewCard(
-                                        summary: summary,
                                         displayStatus: visibleStatus,
                                         componentCount: visibleComponentCount,
                                         affectedCount: visibleAffectedComponents.count,
@@ -513,14 +511,12 @@ struct StatusView: View {
 
     /// Builds the overview consistently for the stacked and two-column layouts.
     private func overviewCard(
-        summary: StatusPageSummary,
         displayStatus: String,
         componentCount: Int,
         affectedCount: Int,
         incidentCount: Int
     ) -> some View {
         OverviewCard(
-            summary: summary,
             displayStatus: displayStatus,
             componentCount: componentCount,
             affectedCount: affectedCount,
@@ -797,15 +793,12 @@ private struct StatusSectionHeader: View {
 }
 
 private struct OverviewCard: View {
-    let summary: StatusPageSummary
     let displayStatus: String
     let componentCount: Int
     let affectedCount: Int
     let incidentCount: Int
     let maintenanceCount: Int
     let lastRefreshed: Date?
-
-    @State private var isStatusPagePresented = false
 
     var body: some View {
         StatusCard {
@@ -829,31 +822,78 @@ private struct OverviewCard: View {
                     MetricPill(title: "Maintenance", value: "\(maintenanceCount)", systemImage: "wrench.and.screwdriver")
                 }
 
-                HStack {
-                    Button {
-                        isStatusPagePresented = true
-                    } label: {
-                        Label("Olilo Status", systemImage: "gauge")
-                            .foregroundStyle(Color.oliloTheme)
-                    }
-                    .buttonStyle(.plain)
-                    .tint(Color.oliloTheme)
-                    .accessibilityLabel("Open Olilo Status page")
-                    .accessibilityHint("Opens the public status page")
-                    Spacer()
-                    if let lastRefreshed {
-                        Text("Updated \(lastRefreshed.formatted(date: .omitted, time: .shortened))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                if let lastRefreshed {
+                    Text("Updated \(lastRefreshed.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .font(.callout.weight(.medium))
             }
         }
-        .sheet(isPresented: $isStatusPagePresented) {
-            OliloWebViewSheet(title: "Olilo Status", url: summary.page.url)
+        .overlay {
+            ThemeOrbitingGlyph()
         }
     }
+}
+
+/// Carries a small theme-coloured sparkle around the overview card edge.
+private struct ThemeOrbitingGlyph: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geometry in
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { timeline in
+                let time = timeline.date.timeIntervalSinceReferenceDate
+                let phase = reduceMotion ? 0 : (time.truncatingRemainder(dividingBy: 9) / 9)
+                let bounds = CGRect(origin: .zero, size: geometry.size).insetBy(dx: 8, dy: 8)
+                let point = pointOnRoundedRect(phase: phase, rect: bounds, radius: 20)
+
+                Image(systemName: "sparkle")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.oliloTheme)
+                    .shadow(color: Color.oliloTheme.opacity(0.75), radius: 6)
+                    .rotationEffect(.degrees(reduceMotion ? 0 : time * 32))
+                    .position(point)
+            }
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
+private func pointOnRoundedRect(phase: Double, rect: CGRect, radius requestedRadius: CGFloat) -> CGPoint {
+    let radius = min(requestedRadius, min(rect.width, rect.height) / 2)
+    guard radius > 0 else { return CGPoint(x: rect.midX, y: rect.midY) }
+    let horizontal = max(0, rect.width - 2 * radius)
+    let vertical = max(0, rect.height - 2 * radius)
+    let corner = CGFloat.pi * radius / 2
+    var distance = CGFloat(phase) * (2 * horizontal + 2 * vertical + 4 * corner)
+
+    if distance < horizontal { return CGPoint(x: rect.minX + radius + distance, y: rect.minY) }
+    distance -= horizontal
+    if distance < corner {
+        let angle = -Double.pi / 2 + Double(distance / radius)
+        return CGPoint(x: rect.maxX - radius + radius * CGFloat(cos(angle)), y: rect.minY + radius + radius * CGFloat(sin(angle)))
+    }
+    distance -= corner
+    if distance < vertical { return CGPoint(x: rect.maxX, y: rect.minY + radius + distance) }
+    distance -= vertical
+    if distance < corner {
+        let angle = Double(distance / radius)
+        return CGPoint(x: rect.maxX - radius + radius * CGFloat(cos(angle)), y: rect.maxY - radius + radius * CGFloat(sin(angle)))
+    }
+    distance -= corner
+    if distance < horizontal { return CGPoint(x: rect.maxX - radius - distance, y: rect.maxY) }
+    distance -= horizontal
+    if distance < corner {
+        let angle = Double.pi / 2 + Double(distance / radius)
+        return CGPoint(x: rect.minX + radius + radius * CGFloat(cos(angle)), y: rect.maxY - radius + radius * CGFloat(sin(angle)))
+    }
+    distance -= corner
+    if distance < vertical { return CGPoint(x: rect.minX, y: rect.maxY - radius - distance) }
+    distance -= vertical
+    let angle = Double.pi + Double(distance / radius)
+    return CGPoint(x: rect.minX + radius + radius * CGFloat(cos(angle)), y: rect.minY + radius + radius * CGFloat(sin(angle)))
 }
 
 // Animated StatusSeverity icon.
