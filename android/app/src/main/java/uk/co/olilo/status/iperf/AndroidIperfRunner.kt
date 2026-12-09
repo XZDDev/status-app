@@ -12,7 +12,7 @@ object AndroidIperfRunner {
     }
 
     @JvmStatic
-    external fun runIperfLive(arguments: Array<String>, callback: AndroidIperfCallback)
+    external fun runIperfLive(arguments: Array<String>, tempTemplate: String, callback: AndroidIperfCallback)
 
     @JvmStatic
     external fun forceStopIperfTest(callback: AndroidIperfCallback)

@@ -108,7 +108,7 @@ struct SpeedtestView: View {
     private let ports = Array(5201...5210)
     private let streamOptions = [1, 8, 16, 32]
     private let durationOptions = [5, 10]
-    private let maxRunsPerHour = 3
+    private let maxRunsPerHour = 10
     private let rateLimitWindow: TimeInterval = 60 * 60
 
     private var usesIPadLayout: Bool {
@@ -120,7 +120,7 @@ struct SpeedtestView: View {
         guard recentRuns.count >= maxRunsPerHour, let oldestRun = recentRuns.first else { return nil }
         let nextRunDate = oldestRun.addingTimeInterval(rateLimitWindow)
         let minutesRemaining = max(1, Int(ceil(nextRunDate.timeIntervalSinceNow / 60)))
-        return "Speedtest limit reached. You can run 3 tests per hour. Try again in \(minutesRemaining) min."
+        return "Speedtest limit reached. You can run 10 tests per hour. Try again in \(minutesRemaining) min."
     }
 
     var body: some View {
@@ -155,16 +155,19 @@ struct SpeedtestView: View {
             }
             .background(OliloDarkGradientBackground())
         }
+        .onChange(of: model.runnerState) { _, state in
+            guard state == .finished, model.errorMessage == nil else { return }
+            recordSpeedtestRun()
+        }
     }
 
-    private func recordSpeedtestRun() -> Bool {
+    private func recordSpeedtestRun() {
         var recentRuns = recentSpeedtestRuns()
-        guard recentRuns.count < maxRunsPerHour else { return false }
+        guard recentRuns.count < maxRunsPerHour else { return }
         recentRuns.append(Date())
         speedtestRunTimestamps = recentRuns
             .map { String($0.timeIntervalSince1970) }
             .joined(separator: ",")
-        return true
     }
 
     private func recentSpeedtestRuns() -> [Date] {
@@ -186,7 +189,7 @@ struct SpeedtestView: View {
             rateLimitMessage: rateLimitMessage,
             canStart: rateLimitMessage == nil,
             startAction: {
-                guard recordSpeedtestRun() else { return }
+                guard !model.isRunning, rateLimitMessage == nil else { return }
                 model.start(
                     server: server,
                     port: selectedPort,
@@ -225,7 +228,7 @@ private struct SpeedtestIntroCard: View {
                     .font(.title3.weight(.bold))
                 Text("Measure your download or upload speed to the Olilo network. For a fair result, pause other large downloads and stay near your Wi-Fi router.")
                     .foregroundStyle(.secondary)
-                Label("Tests are limited to 3 per hour.", systemImage: "info.circle")
+                Label("Tests are limited to 10 per hour.", systemImage: "info.circle")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

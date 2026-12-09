@@ -78,6 +78,7 @@ Java_uk_co_olilo_status_iperf_AndroidIperfRunner_runIperfLive(
         JNIEnv *env,
         jobject thiz,
         jobjectArray arguments,
+        jstring temp_template,
         jobject callback
 ) {
     (void) thiz;
@@ -107,6 +108,19 @@ Java_uk_co_olilo_status_iperf_AndroidIperfRunner_runIperfLive(
         return;
     }
     iperf_defaults(global_test);
+
+    const char *temp_template_path = (*env)->GetStringUTFChars(env, temp_template, NULL);
+    if (temp_template_path == NULL) {
+        emit_callback_string(env, callback, on_error, "Failed to read iPerf temporary file path");
+        iperf_free_test(global_test);
+        global_test = NULL;
+        for (int i = 0; i < argc; i++) {
+            free(argv[i]);
+        }
+        return;
+    }
+    iperf_set_test_template(global_test, temp_template_path);
+    (*env)->ReleaseStringUTFChars(env, temp_template, temp_template_path);
 
     int pipefd[2];
     if (pipe(pipefd) < 0) {

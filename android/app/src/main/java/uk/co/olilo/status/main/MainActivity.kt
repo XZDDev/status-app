@@ -422,7 +422,7 @@ private const val ONBOARDING_PREFERENCES_NAME = "onboarding_preferences"
 private const val HAS_COMPLETED_ONBOARDING_KEY = "has_completed_onboarding"
 private const val SPEEDTEST_PREFERENCES_NAME = "speedtest_preferences"
 private const val SPEEDTEST_RUN_TIMESTAMPS_KEY = "speedtest_run_timestamps"
-private const val SPEEDTEST_MAX_RUNS_PER_HOUR = 3
+private const val SPEEDTEST_MAX_RUNS_PER_HOUR = 10
 private const val SPEEDTEST_RATE_LIMIT_WINDOW_MILLIS = 60 * 60 * 1000L
 
 /** Loads whether the first-run onboarding tutorial has been completed. */
@@ -468,7 +468,7 @@ private fun speedtestRateLimitMessage(
     if (recentRuns.size < SPEEDTEST_MAX_RUNS_PER_HOUR) return null
     val nextRunMillis = recentRuns.first() + SPEEDTEST_RATE_LIMIT_WINDOW_MILLIS
     val minutesRemaining = ((nextRunMillis - nowMillis + 59_999L) / 60_000L).coerceAtLeast(1)
-    return "Speedtest limit reached. You can run 3 tests per hour. Try again in $minutesRemaining min."
+    return "Speedtest limit reached. You can run 10 tests per hour. Try again in $minutesRemaining min."
 }
 
 /** Closes the task and terminates the process after a setting requires a cold start. */
@@ -1956,25 +1956,29 @@ private fun SpeedtestScreen() {
             speedtestRunTimestamps = recentRuns
             saveSpeedtestRunTimestamps(context, recentRuns)
         } else {
-            val updatedRuns = recentRuns + System.currentTimeMillis()
-            speedtestRunTimestamps = updatedRuns
-            saveSpeedtestRunTimestamps(context, updatedRuns)
             currentSpeedtestResult = null
             speedtestState = AndroidSpeedtestState.Running
             coroutineScope.launch {
-                speedtestState = runAndroidSpeedtest(
+                val result = runAndroidSpeedtest(
                     server = server,
                     port = selectedPort,
                     duration = selectedDuration,
                     streams = selectedStreams,
                     usesMultipleStreams = usesMultipleStreams,
                     mode = selectedMode,
+                    tempDirectory = context.cacheDir.absolutePath,
                     onProgress = { result ->
                         coroutineScope.launch {
                             currentSpeedtestResult = result
                         }
                     },
                 )
+                speedtestState = result
+                if (result is AndroidSpeedtestState.Finished) {
+                    val completedRuns = recentSpeedtestRunTimestamps(speedtestRunTimestamps) + System.currentTimeMillis()
+                    speedtestRunTimestamps = completedRuns
+                    saveSpeedtestRunTimestamps(context, completedRuns)
+                }
             }
         }
     }
@@ -1988,7 +1992,7 @@ private fun SpeedtestScreen() {
                     "Measure your download or upload speed to the Olilo network. For a fair result, pause other large downloads and stay near your Wi-Fi router.",
                     color = Color(0xFFCEC1D8),
                 )
-                Text("Tests are limited to 3 per hour.", style = MaterialTheme.typography.labelMedium, color = Color(0xFFCEC1D8))
+                Text("Tests are limited to 10 per hour.", style = MaterialTheme.typography.labelMedium, color = Color(0xFFCEC1D8))
             }
         }
     }
@@ -2084,6 +2088,7 @@ private suspend fun runAndroidSpeedtest(
     streams: Int,
     usesMultipleStreams: Boolean,
     mode: SpeedtestMode,
+    tempDirectory: String,
     onProgress: (AndroidSpeedtestResult) -> Unit,
 ): AndroidSpeedtestState = withContext(Dispatchers.IO) {
     val output = StringBuffer()
@@ -2099,6 +2104,7 @@ private suspend fun runAndroidSpeedtest(
     try {
         AndroidIperfRunner.runIperfLive(
             arguments,
+            "$tempDirectory/iperf3.XXXXXX",
             object : AndroidIperfCallback {
                 override fun onOutput(line: String) {
                     output.append(line)
@@ -2125,18 +2131,15 @@ private suspend fun runAndroidSpeedtest(
     if (errorMessage != null) {
         AndroidSpeedtestState.Error(errorMessage.orEmpty())
     } else {
-        AndroidSpeedtestState.Finished(
-            parseAndroidIperfResult(
-                output = finalOutput,
-                streams = if (usesMultipleStreams) streams else 1,
-            ) ?: AndroidSpeedtestResult(
-                throughput = "No throughput reported",
-                speedMbps = 0.0,
-                transferred = "-",
-                duration = "${duration}s",
-                streams = if (usesMultipleStreams) streams.toString() else "1",
-            )
+        val result = parseAndroidIperfResult(
+            output = finalOutput,
+            streams = if (usesMultipleStreams) streams else 1,
         )
+        if (result == null) {
+            AndroidSpeedtestState.Error("No speed result was returned. Please try again.")
+        } else {
+            AndroidSpeedtestState.Finished(result)
+        }
     }
 }
 
