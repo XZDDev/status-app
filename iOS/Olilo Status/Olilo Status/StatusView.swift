@@ -831,69 +831,32 @@ private struct OverviewCard: View {
             }
         }
         .overlay {
-            ThemeOrbitingGlyph()
+            ThemeCardGlow()
         }
     }
 }
 
-/// Carries a small theme-coloured sparkle around the overview card edge.
-private struct ThemeOrbitingGlyph: View {
+/// Pulses a soft theme-coloured glow around the full overview card.
+private struct ThemeCardGlow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
             TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { timeline in
                 let time = timeline.date.timeIntervalSinceReferenceDate
-                let phase = reduceMotion ? 0 : (time.truncatingRemainder(dividingBy: 9) / 9)
-                let bounds = CGRect(origin: .zero, size: geometry.size).insetBy(dx: 8, dy: 8)
-                let point = pointOnRoundedRect(phase: phase, rect: bounds, radius: 20)
+                let pulse = reduceMotion ? 0.45 : (sin(time * .pi / 1.8) + 1) / 2
+                let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
-                Image(systemName: "sparkle")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.oliloTheme)
-                    .shadow(color: Color.oliloTheme.opacity(0.75), radius: 6)
-                    .rotationEffect(.degrees(reduceMotion ? 0 : time * 32))
-                    .position(point)
+                shape
+                    .stroke(Color.oliloTheme.opacity(0.22 + pulse * 0.35), lineWidth: 1.5)
+                    .shadow(color: Color.oliloTheme.opacity(0.18 + pulse * 0.4), radius: CGFloat(5 + pulse * 9))
+                    .shadow(color: Color.oliloTheme.opacity(0.12 + pulse * 0.24), radius: CGFloat(12 + pulse * 14))
+                    .frame(width: geometry.size.width, height: geometry.size.height)
             }
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
-}
-
-private func pointOnRoundedRect(phase: Double, rect: CGRect, radius requestedRadius: CGFloat) -> CGPoint {
-    let radius = min(requestedRadius, min(rect.width, rect.height) / 2)
-    guard radius > 0 else { return CGPoint(x: rect.midX, y: rect.midY) }
-    let horizontal = max(0, rect.width - 2 * radius)
-    let vertical = max(0, rect.height - 2 * radius)
-    let corner = CGFloat.pi * radius / 2
-    var distance = CGFloat(phase) * (2 * horizontal + 2 * vertical + 4 * corner)
-
-    if distance < horizontal { return CGPoint(x: rect.minX + radius + distance, y: rect.minY) }
-    distance -= horizontal
-    if distance < corner {
-        let angle = -Double.pi / 2 + Double(distance / radius)
-        return CGPoint(x: rect.maxX - radius + radius * CGFloat(cos(angle)), y: rect.minY + radius + radius * CGFloat(sin(angle)))
-    }
-    distance -= corner
-    if distance < vertical { return CGPoint(x: rect.maxX, y: rect.minY + radius + distance) }
-    distance -= vertical
-    if distance < corner {
-        let angle = Double(distance / radius)
-        return CGPoint(x: rect.maxX - radius + radius * CGFloat(cos(angle)), y: rect.maxY - radius + radius * CGFloat(sin(angle)))
-    }
-    distance -= corner
-    if distance < horizontal { return CGPoint(x: rect.maxX - radius - distance, y: rect.maxY) }
-    distance -= horizontal
-    if distance < corner {
-        let angle = Double.pi / 2 + Double(distance / radius)
-        return CGPoint(x: rect.minX + radius + radius * CGFloat(cos(angle)), y: rect.maxY - radius + radius * CGFloat(sin(angle)))
-    }
-    distance -= corner
-    if distance < vertical { return CGPoint(x: rect.minX, y: rect.maxY - radius - distance) }
-    distance -= vertical
-    let angle = Double.pi + Double(distance / radius)
-    return CGPoint(x: rect.minX + radius + radius * CGFloat(cos(angle)), y: rect.minY + radius + radius * CGFloat(sin(angle)))
 }
 
 // Animated StatusSeverity icon.
